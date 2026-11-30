@@ -71,6 +71,7 @@ public class VehicleController {
         return vehicle;
     }
 
+
     @PutMapping("/{id}")
     public Vehicle updateVehicle(
             @PathVariable int id,
@@ -84,12 +85,19 @@ public class VehicleController {
             );
         }
 
+        if (request.id != null || request.type != null) {
+            throw new IllegalArgumentException(
+                    "При обновлении нельзя указывать id и type"
+            );
+        }
+
         return rentalService.updateVehicle(
                 id,
                 request.model,
                 request.pricePerHour
         );
     }
+
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)

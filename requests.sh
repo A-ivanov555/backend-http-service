@@ -67,6 +67,20 @@ expect_body() {
     echo
 }
 
+echo "=== CHECK TEST DATA ==="
+
+for resource in customers vehicles; do
+    for id in 1 2 3; do
+        status=$(curl -s -o /dev/null -w "%{http_code}" \
+            "$BASE_URL/$resource/$id")
+
+        if [ "$status" != "404" ]; then
+            echo "Test ID $id is not available in $resource (HTTP $status)"
+            exit 1
+        fi
+    done
+done
+
 echo "=== PING ==="
 
 check 200 GET "/ping"
@@ -127,6 +141,15 @@ check 200 PUT "/vehicles/1" \
 check 200 GET "/vehicles/1"
 expect_body '"model":"BMW M3"'
 
+check 400 PUT "/vehicles/1" \
+    '{"id":999,"model":"Audi","pricePerHour":700}'
+
+check 400 PUT "/vehicles/1" \
+    '{"type":"scooter","model":"Audi","pricePerHour":700}'
+
+check 200 GET "/vehicles/1"
+expect_body '"model":"BMW M3"'
+
 
 echo "=== FILTER VEHICLES ==="
 
@@ -168,6 +191,11 @@ check 200 GET "/vehicles/2"
 expect_body '"available":false'
 
 
+expect_body '"currentRenter":{"id":2'
+
+check 200 GET "/customers/2"
+expect_body '"rentalCount":1'
+
 echo "=== PROTECT ACTIVE RENTAL ==="
 
 check 409 DELETE "/customers/2"
@@ -180,6 +208,11 @@ check 200 GET "/customers/2"
 expect_body '"age":16'
 
 
+echo "=== ERROR: UNKNOWN RENTER ==="
+
+check 404 POST "/vehicles/1/rent" \
+    '{"customerId":999}'
+
 echo "=== RENT CAR ==="
 
 check 200 POST "/vehicles/1/rent" \
@@ -187,6 +220,9 @@ check 200 POST "/vehicles/1/rent" \
 
 check 200 GET "/vehicles/1"
 expect_body '"available":false'
+
+check 200 GET "/customers/1"
+expect_body '"rentalCount":1'
 
 
 echo "=== ERROR: VEHICLE ALREADY RENTED ==="
@@ -325,14 +361,19 @@ check 204 DELETE "/customers/2"
 check 204 DELETE "/customers/3"
 
 
+
 echo "=== FINAL STATE ==="
 
 check 200 GET "/vehicles"
-expect_body '[]'
-
 check 200 GET "/customers"
-expect_body '[]'
 
+check 404 GET "/vehicles/1"
+check 404 GET "/vehicles/2"
+check 404 GET "/vehicles/3"
+
+check 404 GET "/customers/1"
+check 404 GET "/customers/2"
+check 404 GET "/customers/3"
 
 echo "=================================="
 echo "PASSED: $PASSED"
