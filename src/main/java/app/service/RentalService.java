@@ -8,7 +8,7 @@ import app.model.Vehicle;
 import app.repository.CustomerRepository;
 import app.repository.VehicleRepository;
 import org.springframework.stereotype.Service;
-
+import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 
 @Service
@@ -26,7 +26,7 @@ public class RentalService {
     }
 
     // Транспорт
-
+    @Transactional
     public void addVehicle(Vehicle vehicle) {
         if (vehicle == null) {
             throw new IllegalArgumentException("Транспорт не указан");
@@ -50,13 +50,8 @@ public class RentalService {
     public Vehicle getVehicle(int id) {
         validateId(id);
 
-        Vehicle vehicle = vehicleRepository.findById(id);
-
-        if (vehicle == null) {
-            throw new NotFoundException("Транспорт не найден");
-        }
-
-        return vehicle;
+        return vehicleRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Транспорт не найден"));
     }
 
     public ArrayList<Vehicle> getVehicles(Boolean available, String type) {
@@ -86,7 +81,7 @@ public class RentalService {
 
         return result;
     }
-
+    @Transactional
     public Vehicle updateVehicle(
             int id,
             String model,
@@ -98,7 +93,7 @@ public class RentalService {
         vehicle.updateDetails(model, pricePerHour);
         return vehicle;
     }
-
+    @Transactional
     public void deleteVehicle(int id) {
         Vehicle vehicle = getVehicle(id);
 
@@ -112,7 +107,7 @@ public class RentalService {
     }
 
     // Клиенты
-
+    @Transactional
     public void addCustomer(Customer customer) {
         if (customer == null) {
             throw new IllegalArgumentException("Клиент не указан");
@@ -136,18 +131,14 @@ public class RentalService {
     public Customer getCustomer(int id) {
         validateId(id);
 
-        Customer customer = customerRepository.findById(id);
-
-        if (customer == null) {
-            throw new NotFoundException("Клиент не найден");
-        }
-
-        return customer;
+        return customerRepository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Клиент не найден"));
     }
 
     public ArrayList<Customer> getCustomers() {
         return new ArrayList<>(customerRepository.findAll());
     }
+    @Transactional
 
     public Customer updateCustomer(int id, String name, int age) {
         Customer customer = getCustomer(id);
@@ -155,12 +146,8 @@ public class RentalService {
 
         Customer updatedCustomer = new Customer(id, name, age);
 
-        for (Vehicle vehicle : vehicleRepository.findAll()) {
-            Customer renter = vehicle.getCurrentRenter();
-
-            if (renter != null
-                    && renter.getId() == id
-                    && !vehicle.canRent(updatedCustomer)) {
+        for (Vehicle vehicle : vehicleRepository.findByCurrentRenter_Id(id)) {
+            if (!vehicle.canRent(updatedCustomer)) {
                 throw new InvalidOperationException(
                         "Новый возраст не позволяет продолжить аренду"
                 );
@@ -171,15 +158,14 @@ public class RentalService {
         return customer;
     }
 
+    @Transactional
     public void deleteCustomer(int id) {
-        Customer customer = getCustomer(id);
+        getCustomer(id);
 
-        for (Vehicle vehicle : vehicleRepository.findAll()) {
-            if (vehicle.getCurrentRenter() == customer) {
-                throw new InvalidOperationException(
-                        "Нельзя удалить клиента с активной арендой"
-                );
-            }
+        if (vehicleRepository.existsByCurrentRenter_Id(id)) {
+            throw new InvalidOperationException(
+                    "Нельзя удалить клиента с активной арендой"
+            );
         }
 
         customerRepository.deleteById(id);
@@ -187,6 +173,7 @@ public class RentalService {
 
     // Аренда и возврат
 
+    @Transactional
     public void rentVehicle(int vehicleId, int customerId) {
         Vehicle vehicle = getVehicle(vehicleId);
         Customer customer = getCustomer(customerId);
@@ -204,8 +191,10 @@ public class RentalService {
         }
 
         vehicle.rentTo(customer);
+        customer.incrementRentalCount();
     }
 
+    @Transactional
     public void returnVehicle(int vehicleId) {
         Vehicle vehicle = getVehicle(vehicleId);
 

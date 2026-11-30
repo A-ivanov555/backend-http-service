@@ -1,6 +1,15 @@
+
 package app.model;
 
+import jakarta.persistence.DiscriminatorValue;
+import jakarta.persistence.Entity;
+
+@Entity
+@DiscriminatorValue("scooter")
 public class Scooter extends Vehicle {
+
+    protected Scooter() {
+    }
 
     public Scooter(int id, String model, double pricePerHour) {
         super(id, model, pricePerHour);

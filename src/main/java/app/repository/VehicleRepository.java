@@ -2,35 +2,23 @@
 package app.repository;
 
 import app.model.Vehicle;
-import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 
-@Repository
-public class VehicleRepository {
+public interface VehicleRepository extends JpaRepository<Vehicle, Integer> {
 
-    private final Map<Integer, Vehicle> vehicles = new HashMap<>();
+    @Override
+    @EntityGraph(attributePaths = "currentRenter")
+    Optional<Vehicle> findById(Integer id);
 
-    public Vehicle findById(int id) {
-        return vehicles.get(id);
-    }
+    @Override
+    @EntityGraph(attributePaths = "currentRenter")
+    List<Vehicle> findAll();
 
-    public List<Vehicle> findAll() {
-        return new ArrayList<>(vehicles.values());
-    }
+    List<Vehicle> findByCurrentRenter_Id(int customerId);
 
-    public boolean existsById(int id) {
-        return vehicles.containsKey(id);
-    }
-
-    public void save(Vehicle vehicle) {
-        vehicles.put(vehicle.getId(), vehicle);
-    }
-
-    public void deleteById(int id) {
-        vehicles.remove(id);
-    }
+    boolean existsByCurrentRenter_Id(int customerId);
 }
