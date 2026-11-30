@@ -6,24 +6,111 @@ import app.exception.NotFoundException;
 import app.model.Car;
 import app.model.Customer;
 import app.model.Scooter;
+import app.model.Vehicle;
 import app.repository.CustomerRepository;
 import app.repository.VehicleRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RentalServiceTest {
 
     private RentalService rentalService;
 
+
     @BeforeEach
     void setUp() {
+        VehicleRepository vehicleRepository = mock(VehicleRepository.class);
+        CustomerRepository customerRepository = mock(CustomerRepository.class);
+
+        Map<Integer, Vehicle> vehicles = new HashMap<>();
+        Map<Integer, Customer> customers = new HashMap<>();
+
+        when(vehicleRepository.findById(anyInt()))
+                .thenAnswer(invocation -> Optional.ofNullable(
+                        vehicles.get(invocation.getArgument(0))
+                ));
+
+        when(vehicleRepository.findAll())
+                .thenAnswer(invocation -> new ArrayList<>(vehicles.values()));
+
+        when(vehicleRepository.existsById(anyInt()))
+                .thenAnswer(invocation ->
+                        vehicles.containsKey(invocation.getArgument(0))
+                );
+
+        when(vehicleRepository.save(any(Vehicle.class)))
+                .thenAnswer(invocation -> {
+                    Vehicle vehicle = invocation.getArgument(0);
+                    vehicles.put(vehicle.getId(), vehicle);
+                    return vehicle;
+                });
+
+        doAnswer(invocation -> {
+            vehicles.remove((Integer) invocation.getArgument(0));
+            return null;
+        }).when(vehicleRepository).deleteById(anyInt());
+
+        when(vehicleRepository.findByCurrentRenter_Id(anyInt()))
+                .thenAnswer(invocation -> {
+                    int customerId = invocation.getArgument(0);
+
+                    return vehicles.values().stream()
+                            .filter(vehicle -> vehicle.getCurrentRenter() != null)
+                            .filter(vehicle ->
+                                    vehicle.getCurrentRenter().getId() == customerId)
+                            .toList();
+                });
+
+        when(vehicleRepository.existsByCurrentRenter_Id(anyInt()))
+                .thenAnswer(invocation -> {
+                    int customerId = invocation.getArgument(0);
+
+                    return vehicles.values().stream()
+                            .anyMatch(vehicle ->
+                                    vehicle.getCurrentRenter() != null
+                                            && vehicle.getCurrentRenter().getId() == customerId);
+                });
+
+        when(customerRepository.findById(anyInt()))
+                .thenAnswer(invocation -> Optional.ofNullable(
+                        customers.get(invocation.getArgument(0))
+                ));
+
+        when(customerRepository.findAll())
+                .thenAnswer(invocation -> new ArrayList<>(customers.values()));
+
+        when(customerRepository.existsById(anyInt()))
+                .thenAnswer(invocation ->
+                        customers.containsKey(invocation.getArgument(0))
+                );
+
+        when(customerRepository.save(any(Customer.class)))
+                .thenAnswer(invocation -> {
+                    Customer customer = invocation.getArgument(0);
+                    customers.put(customer.getId(), customer);
+                    return customer;
+                });
+
+        doAnswer(invocation -> {
+            customers.remove((Integer) invocation.getArgument(0));
+            return null;
+        }).when(customerRepository).deleteById(anyInt());
+
         rentalService = new RentalService(
-                new VehicleRepository(),
-                new CustomerRepository()
+                vehicleRepository,
+                customerRepository
         );
     }
+
 
     @Test
     void shouldCreateAndFindVehicle() {
