@@ -3,6 +3,7 @@ package app.service;
 
 import app.exception.InvalidOperationException;
 import app.exception.NotFoundException;
+import app.security.CurrentUser;
 import app.model.Car;
 import app.model.Customer;
 import app.model.Scooter;
@@ -25,6 +26,8 @@ class RentalServiceTest {
 
     private RentalService rentalService;
 
+
+    private CurrentUser currentUser;
 
     @BeforeEach
     void setUp() {
@@ -105,9 +108,13 @@ class RentalServiceTest {
             return null;
         }).when(customerRepository).deleteById(anyInt());
 
+        currentUser = mock(CurrentUser.class);
+        when(currentUser.username()).thenReturn("admin");
+        when(currentUser.isAdmin()).thenReturn(true);
         rentalService = new RentalService(
                 vehicleRepository,
-                customerRepository
+                customerRepository,
+                currentUser
         );
     }
 

@@ -3,10 +3,12 @@ package app.integration;
 
 import app.model.Car;
 import app.model.Customer;
-import app.repository.CustomerRepository;
 import app.repository.VehicleRepository;
 import app.service.RentalService;
 import org.junit.jupiter.api.BeforeEach;
+import app.security.CurrentUser;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,14 +25,14 @@ import static org.junit.jupiter.api.Assertions.*;
 @ActiveProfiles("test")
 class RentalPersistenceIntegrationTest {
 
+    @MockitoBean
+    private CurrentUser currentUser;
+
     @Autowired
     private RentalService rentalService;
 
     @Autowired
     private VehicleRepository vehicleRepository;
-
-    @Autowired
-    private CustomerRepository customerRepository;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -40,6 +42,8 @@ class RentalPersistenceIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        when(currentUser.username()).thenReturn("admin");
+        when(currentUser.isAdmin()).thenReturn(true);
         String database = jdbcTemplate.queryForObject(
                 "SELECT current_database()", String.class
         );
@@ -52,7 +56,7 @@ class RentalPersistenceIntegrationTest {
 
     @Test
     void shouldPersistRelatedEntities() {
-        customerRepository.save(new Customer(1, "Andrey", 19));
+        rentalService.addCustomer(new Customer(1, "Andrey", 19));
         vehicleRepository.save(new Car(1, "BMW", 500));
 
         rentalService.rentVehicle(1, 1);
@@ -73,7 +77,7 @@ class RentalPersistenceIntegrationTest {
 
     @Test
     void shouldRollbackBothChangesOnDatabaseError() {
-        customerRepository.save(new Customer(2, "Alex", 20));
+        rentalService.addCustomer(new Customer(2, "Alex", 20));
         vehicleRepository.save(new Car(2, "Audi", 400));
 
         jdbcTemplate.update(
@@ -106,7 +110,7 @@ class RentalPersistenceIntegrationTest {
 
         for (int i = 1; i <= vehicleCount; i++) {
             jdbcTemplate.update(
-                    "INSERT INTO customers (id, name, age, rental_count) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO customers (id, name, age, rental_count, owner_username) VALUES (?, ?, ?, ?, 'admin')",
                     i, "Customer " + i, 20, 0
             );
 

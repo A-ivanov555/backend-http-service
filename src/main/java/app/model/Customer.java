@@ -12,6 +12,9 @@ public class Customer {
     @Id
     private int id;
 
+    @Column(name = "owner_username", nullable = false, updatable = false)
+    private String ownerUsername;
+
     private String name;
     private int age;
 
@@ -26,6 +29,17 @@ public class Customer {
         this.name = name;
         this.age = age;
         this.rentalCount = 0;
+    }
+
+    public void assignOwner(String username) {
+        if (ownerUsername != null) {
+            throw new IllegalStateException("Владелец уже назначен");
+        }
+        ownerUsername = username;
+    }
+
+    public boolean belongsTo(String username) {
+        return username.equals(ownerUsername);
     }
 
     public int getId() {

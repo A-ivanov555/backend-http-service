@@ -4,6 +4,7 @@ package app.controller;
 import jakarta.validation.Valid;
 import app.dto.RentRequest;
 import app.dto.VehicleRequest;
+import app.dto.VehicleResponse;
 import app.model.Car;
 import app.model.Scooter;
 import app.model.Vehicle;
@@ -25,22 +26,26 @@ public class VehicleController {
         this.rentalService = rentalService;
     }
 
+    private VehicleResponse response(Vehicle vehicle) {
+        return VehicleResponse.from(vehicle, rentalService.visibleRenter(vehicle));
+    }
+
     @GetMapping
-    public List<Vehicle> getVehicles(
+    public List<VehicleResponse> getVehicles(
             @RequestParam(required = false) Boolean available,
             @RequestParam(required = false) String type
     ) {
-        return rentalService.getVehicles(available, type);
+        return rentalService.getVehicles(available, type).stream().map(this::response).toList();
     }
 
     @GetMapping("/{id}")
-    public Vehicle getVehicle(@PathVariable int id) {
-        return rentalService.getVehicle(id);
+    public VehicleResponse getVehicle(@PathVariable int id) {
+        return response(rentalService.getVehicle(id));
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Vehicle createVehicle(@Valid @RequestBody VehicleRequest request) {
+    public VehicleResponse createVehicle(@Valid @RequestBody VehicleRequest request) {
         if (request == null
                 || request.id == null
                 || request.type == null
@@ -68,12 +73,12 @@ public class VehicleController {
         };
 
         rentalService.addVehicle(vehicle);
-        return vehicle;
+        return response(vehicle);
     }
 
 
     @PutMapping("/{id}")
-    public Vehicle updateVehicle(
+    public VehicleResponse updateVehicle(
             @PathVariable int id,
             @Valid @RequestBody VehicleRequest request
     ) {
@@ -91,11 +96,11 @@ public class VehicleController {
             );
         }
 
-        return rentalService.updateVehicle(
+        return response(rentalService.updateVehicle(
                 id,
                 request.model,
                 request.pricePerHour
-        );
+        ));
     }
 
 
@@ -106,7 +111,7 @@ public class VehicleController {
     }
 
     @PostMapping("/{id}/rent")
-    public Vehicle rentVehicle(
+    public VehicleResponse rentVehicle(
             @PathVariable int id,
             @Valid @RequestBody RentRequest request
     ) {
@@ -116,14 +121,12 @@ public class VehicleController {
             );
         }
 
-        rentalService.rentVehicle(id, request.customerId);
-        return rentalService.getVehicle(id);
+        return response(rentalService.rentVehicle(id, request.customerId));
     }
 
     @PostMapping("/{id}/return")
-    public Vehicle returnVehicle(@PathVariable int id) {
-        rentalService.returnVehicle(id);
-        return rentalService.getVehicle(id);
+    public VehicleResponse returnVehicle(@PathVariable int id) {
+        return response(rentalService.returnVehicle(id));
     }
 
     @GetMapping("/{id}/price")

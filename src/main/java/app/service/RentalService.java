@@ -7,6 +7,8 @@ import app.model.Customer;
 import app.model.Vehicle;
 import app.repository.CustomerRepository;
 import app.repository.VehicleRepository;
+import app.security.CurrentUser;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
@@ -17,17 +19,37 @@ public class RentalService {
     private final VehicleRepository vehicleRepository;
     private final CustomerRepository customerRepository;
 
+    private final CurrentUser currentUser;
+
     public RentalService(
             VehicleRepository vehicleRepository,
-            CustomerRepository customerRepository
+            CustomerRepository customerRepository,
+            CurrentUser currentUser
     ) {
         this.vehicleRepository = vehicleRepository;
         this.customerRepository = customerRepository;
+        this.currentUser = currentUser;
+    }
+
+    private void requireAdmin() {
+        if (!currentUser.isAdmin()) {
+            throw new AccessDeniedException("Управление транспортом доступно администратору");
+        }
+    }
+
+    private boolean canAccess(Customer customer) {
+        return currentUser.isAdmin() || customer.belongsTo(currentUser.username());
+    }
+
+    public Customer visibleRenter(Vehicle vehicle) {
+        Customer renter = vehicle.getCurrentRenter();
+        return renter != null && canAccess(renter) ? renter : null;
     }
 
     // Транспорт
     @Transactional
     public void addVehicle(Vehicle vehicle) {
+        requireAdmin();
         if (vehicle == null) {
             throw new IllegalArgumentException("Транспорт не указан");
         }
@@ -87,6 +109,7 @@ public class RentalService {
             String model,
             double pricePerHour
     ) {
+        requireAdmin();
         Vehicle vehicle = getVehicle(id);
         validateVehicleDetails(id, model, pricePerHour);
 
@@ -95,6 +118,7 @@ public class RentalService {
     }
     @Transactional
     public void deleteVehicle(int id) {
+        requireAdmin();
         Vehicle vehicle = getVehicle(id);
 
         if (!vehicle.isAvailable()) {
@@ -125,6 +149,7 @@ public class RentalService {
             );
         }
 
+        customer.assignOwner(currentUser.username());
         customerRepository.save(customer);
     }
 
@@ -132,14 +157,16 @@ public class RentalService {
         validateId(id);
 
         return customerRepository.findById(id)
+                .filter(this::canAccess)
                 .orElseThrow(() -> new NotFoundException("Клиент не найден"));
     }
 
     public ArrayList<Customer> getCustomers() {
-        return new ArrayList<>(customerRepository.findAll());
+        return new ArrayList<>(currentUser.isAdmin()
+                ? customerRepository.findAll()
+                : customerRepository.findAllByOwnerUsername(currentUser.username()));
     }
     @Transactional
-
     public Customer updateCustomer(int id, String name, int age) {
         Customer customer = getCustomer(id);
         validateCustomerDetails(id, name, age);
@@ -174,7 +201,7 @@ public class RentalService {
     // Аренда и возврат
 
     @Transactional
-    public void rentVehicle(int vehicleId, int customerId) {
+    public Vehicle rentVehicle(int vehicleId, int customerId) {
         Vehicle vehicle = getVehicle(vehicleId);
         Customer customer = getCustomer(customerId);
 
@@ -192,10 +219,11 @@ public class RentalService {
 
         vehicle.rentTo(customer);
         customer.incrementRentalCount();
+        return vehicle;
     }
 
     @Transactional
-    public void returnVehicle(int vehicleId) {
+    public Vehicle returnVehicle(int vehicleId) {
         Vehicle vehicle = getVehicle(vehicleId);
 
         if (vehicle.isAvailable()) {
@@ -204,7 +232,11 @@ public class RentalService {
             );
         }
 
+        if (!canAccess(vehicle.getCurrentRenter())) {
+            throw new AccessDeniedException("Нельзя завершить чужую аренду");
+        }
         vehicle.returnVehicle();
+        return vehicle;
     }
 
     public double getRentalPrice(int vehicleId, int hours) {
