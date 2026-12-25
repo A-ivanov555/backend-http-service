@@ -1,32 +1,28 @@
-
 package app.integration;
 
 import app.model.Car;
 import app.model.Customer;
+import app.model.Vehicle;
 import app.repository.VehicleRepository;
 import app.service.RentalService;
-import org.junit.jupiter.api.BeforeEach;
-import app.security.CurrentUser;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import static org.mockito.Mockito.when;
-import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.context.ActiveProfiles;
 import jakarta.persistence.EntityManagerFactory;
+import org.flywaydb.core.Flyway;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+
 import java.util.List;
-import app.model.Vehicle;
+import java.util.UUID;
+
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest
-@ActiveProfiles("test")
-class RentalPersistenceIntegrationTest {
-
-    @MockitoBean
-    private CurrentUser currentUser;
+class RentalPersistenceIntegrationTest extends DatabaseTest {
 
     @Autowired
     private RentalService rentalService;
@@ -35,23 +31,17 @@ class RentalPersistenceIntegrationTest {
     private VehicleRepository vehicleRepository;
 
     @Autowired
-    private JdbcTemplate jdbcTemplate;
-
-    @Autowired
     private EntityManagerFactory entityManagerFactory;
 
     @BeforeEach
-    void setUp() {
-        when(currentUser.username()).thenReturn("admin");
-        when(currentUser.isAdmin()).thenReturn(true);
-        String database = jdbcTemplate.queryForObject(
-                "SELECT current_database()", String.class
-        );
+    void authenticateAdmin() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                "admin", null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+    }
 
-        assertEquals("vehicle_rental_test", database);
-
-        jdbcTemplate.update("DELETE FROM vehicles");
-        jdbcTemplate.update("DELETE FROM customers");
+    @AfterEach
+    void clearAuthentication() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -147,4 +137,31 @@ class RentalPersistenceIntegrationTest {
         );
     }
 
+    @Test
+    void shouldKeepExistingRentalsWhenUpgradingFromV2() {
+        String schema = "upgrade_" + UUID.randomUUID().toString().replace("-", "");
+        jdbcTemplate.execute("CREATE SCHEMA " + schema);
+        try {
+            var config = Flyway.configure().dataSource(jdbcTemplate.getDataSource())
+                    .schemas(schema).defaultSchema(schema);
+            config.target("2").load().migrate();
+            jdbcTemplate.update("INSERT INTO " + schema + ".customers (id, name, age, rental_count) "
+                    + "VALUES (10, 'Legacy', 25, 7)");
+            jdbcTemplate.update("INSERT INTO " + schema + ".vehicles "
+                    + "(id, vehicle_type, model, price_per_hour, current_renter_id) "
+                    + "VALUES (20, 'car', 'BMW', 500, 10)");
+
+            config.target("latest").load().migrate();
+
+            assertEquals(1, jdbcTemplate.queryForObject("""
+                    SELECT count(*) FROM %1$s.vehicles v
+                    JOIN %1$s.customers c ON v.current_renter_id = c.id
+                    JOIN %1$s.accounts a ON c.owner_username = a.username
+                    WHERE v.id = 20 AND c.id = 10 AND c.name = 'Legacy' AND c.rental_count = 7
+                      AND a.username = 'admin' AND a.role = 'ADMIN'
+                    """.formatted(schema), Integer.class));
+        } finally {
+            jdbcTemplate.execute("DROP SCHEMA " + schema + " CASCADE");
+        }
+    }
 }

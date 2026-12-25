@@ -4,6 +4,7 @@ package app.service;
 import app.exception.InvalidOperationException;
 import app.exception.NotFoundException;
 import app.security.CurrentUser;
+import org.springframework.security.access.AccessDeniedException;
 import app.model.Car;
 import app.model.Customer;
 import app.model.Scooter;
@@ -422,5 +423,40 @@ class RentalServiceTest {
                 NotFoundException.class,
                 () -> rentalService.rentVehicle(999, 999)
         );
+    }
+
+    @Test
+    void shouldRejectFleetChangesByRegularUser() {
+        rentalService.addVehicle(new Car(1, "BMW", 500));
+        when(currentUser.isAdmin()).thenReturn(false);
+        when(currentUser.username()).thenReturn("alex");
+
+        assertThrows(AccessDeniedException.class, () -> rentalService.addVehicle(new Car(2, "Audi", 500)));
+        assertThrows(AccessDeniedException.class, () -> rentalService.updateVehicle(1, "Audi", 100));
+        assertThrows(AccessDeniedException.class, () -> rentalService.deleteVehicle(1));
+        assertEquals("BMW", rentalService.getVehicle(1).getModel());
+        assertEquals(1, rentalService.getVehicles(null, null).size());
+    }
+
+    @Test
+    void shouldHideOtherUsersAndKeepTheirRentalsUnchanged() {
+        Car car = new Car(1, "BMW", 500);
+        rentalService.addVehicle(car);
+        when(currentUser.isAdmin()).thenReturn(false);
+        when(currentUser.username()).thenReturn("alex");
+        Customer customer = new Customer(1, "Alex", 18);
+        rentalService.addCustomer(customer);
+        rentalService.rentVehicle(1, 1);
+        assertSame(customer, rentalService.visibleRenter(car));
+
+        when(currentUser.username()).thenReturn("bob");
+        assertNull(rentalService.visibleRenter(car));
+        assertThrows(NotFoundException.class, () -> rentalService.getCustomer(1));
+        assertThrows(NotFoundException.class, () -> rentalService.updateCustomer(1, "Bob", 25));
+        assertThrows(NotFoundException.class, () -> rentalService.deleteCustomer(1));
+        assertThrows(AccessDeniedException.class, () -> rentalService.returnVehicle(1));
+        assertSame(customer, car.getCurrentRenter());
+        assertEquals(1, customer.getRentalCount());
+        assertEquals("Alex", customer.getName());
     }
 }
