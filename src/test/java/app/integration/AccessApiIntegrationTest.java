@@ -167,6 +167,14 @@ class AccessApiIntegrationTest extends DatabaseTest {
     }
 
     @Test
+    void duplicateIdShouldNotReplaceAnotherUsersCustomer() throws Exception {
+        prepareRentals();
+        check(409, BOB, "POST", "/customers", "{\"id\":1,\"name\":\"Edited\",\"age\":21}");
+        assertTrue(check(200, ALICE, "GET", "/customers/1", null).contains("PrivateAlice"));
+        check(404, BOB, "GET", "/customers/1", null);
+    }
+
+    @Test
     void concurrentRegistrationsShouldCreateOneAccount() throws Exception {
         Callable<Integer> register = () -> request(null, "POST", "/register", registration("alice")).statusCode();
         assertEquals(List.of(201, 409), race(register, register));
