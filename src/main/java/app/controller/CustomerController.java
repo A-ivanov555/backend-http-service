@@ -1,4 +1,3 @@
-
 package app.controller;
 
 import jakarta.validation.Valid;
@@ -33,10 +32,7 @@ public class CustomerController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public Customer createCustomer(@Valid @RequestBody CustomerRequest request) {
-        if (request == null
-                || request.id == null
-                || request.name == null
-                || request.age == null) {
+        if (request.id == null) {
             throw new IllegalArgumentException(
                     "Не указаны обязательные поля клиента"
             );
@@ -57,12 +53,8 @@ public class CustomerController {
             @PathVariable int id,
             @Valid @RequestBody CustomerRequest request
     ) {
-        if (request == null
-                || request.name == null
-                || request.age == null) {
-            throw new IllegalArgumentException(
-                    "Не указаны обязательные поля клиента"
-            );
+        if (request.id != null) {
+            throw new IllegalArgumentException("При обновлении клиента нельзя указывать id");
         }
 
         return rentalService.updateCustomer(

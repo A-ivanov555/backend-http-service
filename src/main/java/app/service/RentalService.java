@@ -1,4 +1,3 @@
-
 package app.service;
 
 import app.exception.InvalidOperationException;
@@ -11,6 +10,7 @@ import app.security.CurrentUser;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 import java.util.ArrayList;
 
 @Service
@@ -18,7 +18,6 @@ public class RentalService {
 
     private final VehicleRepository vehicleRepository;
     private final CustomerRepository customerRepository;
-
     private final CurrentUser currentUser;
 
     public RentalService(
@@ -103,6 +102,7 @@ public class RentalService {
 
         return result;
     }
+
     @Transactional
     public Vehicle updateVehicle(
             int id,
@@ -116,6 +116,7 @@ public class RentalService {
         vehicle.updateDetails(model, pricePerHour);
         return vehicle;
     }
+
     @Transactional
     public void deleteVehicle(int id) {
         requireAdmin();
@@ -166,6 +167,7 @@ public class RentalService {
                 ? customerRepository.findAll()
                 : customerRepository.findAllByOwnerUsername(currentUser.username()));
     }
+
     @Transactional
     public Customer updateCustomer(int id, String name, int age) {
         Customer customer = getCustomer(id);
@@ -252,7 +254,11 @@ public class RentalService {
             );
         }
 
-        return vehicle.getPrice(hours);
+        double totalPrice = vehicle.getPrice(hours);
+        if (!Double.isFinite(totalPrice)) {
+            throw new IllegalArgumentException("Стоимость аренды выходит за допустимый диапазон");
+        }
+        return totalPrice;
     }
 
     // Проверка входных данных
@@ -265,6 +271,18 @@ public class RentalService {
         }
     }
 
+    private void validateText(String value, String field) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Заполните поле «" + field + "»");
+        }
+        if (value.length() > 255) {
+            throw new IllegalArgumentException(field + " не может содержать больше 255 символов");
+        }
+        if (value.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException(field + " содержит недопустимый нулевой символ");
+        }
+    }
+
     private void validateVehicleDetails(
             int id,
             String model,
@@ -272,11 +290,7 @@ public class RentalService {
     ) {
         validateId(id);
 
-        if (model == null || model.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Модель транспорта не должна быть пустой"
-            );
-        }
+        validateText(model, "Модель транспорта");
 
         if (!Double.isFinite(pricePerHour) || pricePerHour <= 0) {
             throw new IllegalArgumentException(
@@ -292,11 +306,7 @@ public class RentalService {
     ) {
         validateId(id);
 
-        if (name == null || name.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Имя клиента не должно быть пустым"
-            );
-        }
+        validateText(name, "Имя клиента");
 
         if (age < 0) {
             throw new IllegalArgumentException(

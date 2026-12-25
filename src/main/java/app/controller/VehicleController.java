@@ -1,4 +1,3 @@
-
 package app.controller;
 
 import jakarta.validation.Valid;
@@ -46,11 +45,7 @@ public class VehicleController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public VehicleResponse createVehicle(@Valid @RequestBody VehicleRequest request) {
-        if (request == null
-                || request.id == null
-                || request.type == null
-                || request.model == null
-                || request.pricePerHour == null) {
+        if (request.id == null || request.type == null) {
             throw new IllegalArgumentException(
                     "Не указаны обязательные поля транспорта"
             );
@@ -76,20 +71,11 @@ public class VehicleController {
         return response(vehicle);
     }
 
-
     @PutMapping("/{id}")
     public VehicleResponse updateVehicle(
             @PathVariable int id,
             @Valid @RequestBody VehicleRequest request
     ) {
-        if (request == null
-                || request.model == null
-                || request.pricePerHour == null) {
-            throw new IllegalArgumentException(
-                    "Не указаны обязательные поля транспорта"
-            );
-        }
-
         if (request.id != null || request.type != null) {
             throw new IllegalArgumentException(
                     "При обновлении нельзя указывать id и type"
@@ -103,7 +89,6 @@ public class VehicleController {
         ));
     }
 
-
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteVehicle(@PathVariable int id) {
@@ -115,12 +100,6 @@ public class VehicleController {
             @PathVariable int id,
             @Valid @RequestBody RentRequest request
     ) {
-        if (request == null || request.customerId == null) {
-            throw new IllegalArgumentException(
-                    "Не указан id клиента"
-            );
-        }
-
         return response(rentalService.rentVehicle(id, request.customerId));
     }
 

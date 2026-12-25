@@ -1,4 +1,3 @@
-
 package app.service;
 
 import app.exception.InvalidOperationException;
@@ -15,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -26,8 +26,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class RentalServiceTest {
 
     private RentalService rentalService;
-
-
     private CurrentUser currentUser;
 
     @BeforeEach
@@ -423,6 +421,55 @@ class RentalServiceTest {
                 NotFoundException.class,
                 () -> rentalService.rentVehicle(999, 999)
         );
+    }
+
+    @Test
+    void shouldAcceptMaximumLengthOnCreateAndUpdate() {
+        String name = "Я".repeat(255);
+        String model = "A".repeat(255);
+        rentalService.addCustomer(new Customer(1, name, 25));
+        rentalService.addVehicle(new Car(1, model, 100));
+
+        assertEquals(name, rentalService.getCustomer(1).getName());
+        assertEquals(model, rentalService.getVehicle(1).getModel());
+        assertEquals(model, rentalService.updateCustomer(1, model, 26).getName());
+        assertEquals(name, rentalService.updateVehicle(1, name, 200).getModel());
+    }
+
+    @Test
+    void shouldRejectInvalidTextWithoutChangingResources() {
+        Customer customer = new Customer(1, "Alex", 19);
+        Car car = new Car(1, "BMW", 500);
+        rentalService.addCustomer(customer);
+        rentalService.addVehicle(car);
+
+        for (String invalid : List.of("", "   ", "A".repeat(256), "A\0B")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> rentalService.addCustomer(new Customer(2, invalid, 20)));
+            assertThrows(IllegalArgumentException.class,
+                    () -> rentalService.addVehicle(new Car(2, invalid, 100)));
+            assertThrows(IllegalArgumentException.class,
+                    () -> rentalService.updateCustomer(1, invalid, 30));
+            assertThrows(IllegalArgumentException.class,
+                    () -> rentalService.updateVehicle(1, invalid, 200));
+        }
+
+        assertThrows(NotFoundException.class, () -> rentalService.getCustomer(2));
+        assertThrows(NotFoundException.class, () -> rentalService.getVehicle(2));
+        assertEquals("Alex", customer.getName());
+        assertEquals(19, customer.getAge());
+        assertEquals("BMW", car.getModel());
+        assertEquals(500, car.getPricePerHour());
+    }
+
+    @Test
+    void shouldRejectPriceOverflowForBothVehicleTypes() {
+        rentalService.addVehicle(new Car(1, "BMW", 1e308));
+        rentalService.addVehicle(new Scooter(2, "Ninebot", 1e308));
+        for (int id : List.of(1, 2)) {
+            assertEquals(1e308, rentalService.getRentalPrice(id, 1));
+            assertThrows(IllegalArgumentException.class, () -> rentalService.getRentalPrice(id, 2));
+        }
     }
 
     @Test
