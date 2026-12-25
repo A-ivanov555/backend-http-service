@@ -1,9 +1,18 @@
-
 #!/usr/bin/env bash
 
 set -u
 
-BASE_URL="http://localhost:8080"
+BASE_URL="${BASE_URL:-http://127.0.0.1:8080}"
+: "${ADMIN_PASSWORD:?Укажите пароль администратора тестового сервиса}"
+run_id="${RANDOM}_${RANDOM}"
+alice="alice_$run_id"
+bob="bob_$run_id"
+password="Test_${RANDOM}_${RANDOM}_${RANDOM}"
+auth=()
+
+as_admin() { auth=(-u "admin:$ADMIN_PASSWORD"); }
+as_alice() { auth=(-u "$alice:$password"); }
+as_bob() { auth=(-u "$bob:$password"); }
 RESPONSE_FILE=$(mktemp)
 
 PASSED=0
@@ -21,7 +30,7 @@ check() {
     : > "$RESPONSE_FILE"
 
     if [ "$#" -ge 4 ]; then
-        actual=$(curl -sS \
+        actual=$(curl -sS --max-time 15 "${auth[@]}" \
             -o "$RESPONSE_FILE" \
             -w "%{http_code}" \
             -X "$method" \
@@ -29,7 +38,7 @@ check() {
             -H "Content-Type: application/json" \
             --data-raw "$4")
     else
-        actual=$(curl -sS \
+        actual=$(curl -sS --max-time 15 "${auth[@]}" \
             -o "$RESPONSE_FILE" \
             -w "%{http_code}" \
             -X "$method" \
@@ -42,11 +51,6 @@ check() {
     else
         echo "FAIL: $method $path -> $actual (expected $expected)"
         FAILED=$((FAILED + 1))
-    fi
-
-    if [ -s "$RESPONSE_FILE" ]; then
-        cat "$RESPONSE_FILE"
-        echo
     fi
 
     echo
@@ -68,10 +72,11 @@ expect_body() {
 }
 
 echo "=== CHECK TEST DATA ==="
+as_admin
 
 for resource in customers vehicles; do
     for id in 1 2 3; do
-        status=$(curl -s -o /dev/null -w "%{http_code}" \
+        status=$(curl -s --max-time 15 "${auth[@]}" -o /dev/null -w "%{http_code}" \
             "$BASE_URL/$resource/$id")
 
         if [ "$status" != "404" ]; then
@@ -83,7 +88,38 @@ done
 
 echo "=== PING ==="
 
+auth=()
 check 200 GET "/ping"
+check 401 GET "/customers"
+check 401 POST "/vehicles/1/rent" '{"customerId":1}'
+
+echo "=== REGISTRATION AND ROLES ==="
+check 400 POST "/register" 'null'
+check 400 POST "/register" '{"username":"bob","password":"short"}'
+registration=$(printf '{"username":"%s","password":"%s","role":"ADMIN"}' "$alice" "$password")
+check 201 POST "/register" "$registration"
+expect_body '"role":"USER"'
+check 409 POST "/register" "$registration"
+check 201 POST "/register" "$(printf '{"username":"%s","password":"%s"}' "$bob" "$password")"
+auth=(-u "$alice:wrong")
+check 401 GET "/customers"
+as_alice
+check 403 GET "/admin/users"
+check 403 POST "/vehicles" '{"id":1,"type":"car","model":"BMW","pricePerHour":1}'
+check 403 PUT "/admin/users/$bob/enabled" '{"enabled":false}'
+as_admin
+check 200 GET "/admin/users"
+expect_body "$alice"
+check 409 PUT "/admin/users/admin/enabled" '{"enabled":false}'
+check 200 PUT "/admin/users/$bob/enabled" '{"enabled":false}'
+expect_body '"enabled":false'
+as_bob
+check 401 GET "/customers"
+as_admin
+check 200 PUT "/admin/users/$bob/enabled" '{"enabled":true}'
+as_bob
+check 200 GET "/customers"
+as_alice
 
 
 echo "=== EMPTY COLLECTIONS ==="
@@ -105,6 +141,7 @@ check 201 POST "/customers" \
 
 
 echo "=== CREATE VEHICLES ==="
+as_admin
 
 check 201 POST "/vehicles" \
     '{"id":1,"type":"car","model":"BMW","pricePerHour":500}'
@@ -117,6 +154,7 @@ check 201 POST "/vehicles" \
 
 
 echo "=== GET RESOURCES ==="
+as_alice
 
 check 200 GET "/customers"
 check 200 GET "/customers/1"
@@ -134,6 +172,7 @@ expect_body '"name":"Andrey Ivanov"'
 
 
 echo "=== UPDATE VEHICLE ==="
+as_admin
 
 check 200 PUT "/vehicles/1" \
     '{"model":"BMW M3","pricePerHour":550}'
@@ -150,6 +189,24 @@ check 400 PUT "/vehicles/1" \
 check 200 GET "/vehicles/1"
 expect_body '"model":"BMW M3"'
 
+
+echo "=== FOREIGN RESOURCES ==="
+as_bob
+check 200 GET "/customers"
+expect_body '[]'
+check 404 GET "/customers/1"
+check 404 PUT "/customers/1" '{"name":"Edited","age":21}'
+check 404 DELETE "/customers/1"
+check 404 POST "/vehicles/1/rent" '{"customerId":1}'
+check 403 PUT "/vehicles/1" '{"model":"Edited","pricePerHour":1}'
+check 403 DELETE "/vehicles/1"
+as_alice
+check 200 GET "/customers/1"
+expect_body '"name":"Andrey Ivanov"'
+expect_body '"rentalCount":0'
+check 200 GET "/vehicles/1"
+expect_body '"model":"BMW M3"'
+expect_body '"available":true'
 
 echo "=== FILTER VEHICLES ==="
 
@@ -231,12 +288,23 @@ check 409 POST "/vehicles/1/rent" \
     '{"customerId":3}'
 
 
+echo "=== RENTAL PRIVACY ==="
+as_bob
+check 403 POST "/vehicles/1/return"
+check 200 GET "/vehicles/1"
+expect_body '"currentRenter":null'
+expect_body '"available":false'
+as_admin
+check 200 GET "/vehicles/1"
+expect_body '"name":"Andrey Ivanov"'
+
 echo "=== ERROR: DELETE RENTED VEHICLE ==="
 
 check 409 DELETE "/vehicles/1"
 
 
 echo "=== ERROR: INVALID AGE CHANGE ==="
+as_alice
 
 check 409 PUT "/customers/1" \
     '{"name":"Andrey","age":15}'
@@ -263,6 +331,7 @@ check 409 POST "/vehicles/1/return"
 
 
 echo "=== ERROR: DUPLICATE RESOURCES ==="
+as_admin
 
 check 409 POST "/customers" \
     '{"id":1,"name":"Duplicate","age":20}'
