@@ -52,13 +52,13 @@ class AccessApiIntegrationTest extends DatabaseTest {
 
     private String check(int status, String login, String method, String path, String body) throws Exception {
         var response = request(login, method, path, body);
-        assertEquals(status, response.statusCode(), method + " " + path + " " + response.body());
+        assertEquals(status, response.statusCode(), method + " " + path);
         return response.body();
     }
 
     private String registration(String name) {
         return """
-                {"username":"%s","password":"%s","role":"ADMIN"}
+                {"username":"%s","password":"%s","role":"ADMIN","enabled":false}
                 """.formatted(name, PASSWORD);
     }
 
@@ -67,7 +67,7 @@ class AccessApiIntegrationTest extends DatabaseTest {
         check(201, null, "POST", "/register", registration("bob"));
         check(201, ADMIN, "POST", "/vehicles", CAR);
         check(201, ALICE, "POST", "/customers", """
-                {"id":1,"name":"PrivateAlice","age":22,"ownerUsername":"bob"}
+                {"id":1,"name":"PrivateAlice","age":22,"ownerUsername":"bob","rentalCount":99}
                 """);
         check(201, BOB, "POST", "/customers", """
                 {"id":2,"name":"PrivateBob","age":19}
@@ -83,15 +83,23 @@ class AccessApiIntegrationTest extends DatabaseTest {
         String result = check(201, null, "POST", "/register", registration("Alice"));
         assertTrue(result.contains("\"role\":\"USER\""));
         assertFalse(result.contains("password"));
-        assertNotEquals(PASSWORD, jdbcTemplate.queryForObject(
-                "SELECT password_hash FROM accounts WHERE username='alice'", String.class));
+        String hash = jdbcTemplate.queryForObject(
+                "SELECT password_hash FROM accounts WHERE username='alice'", String.class);
+        assertNotNull(hash);
+        assertNotEquals(PASSWORD, hash);
+        assertTrue(result.contains("\"enabled\":true"));
+        assertFalse(result.contains(PASSWORD));
+        assertFalse(result.contains(hash));
         check(409, null, "POST", "/register", registration("alice"));
         check(409, null, "POST", "/register", registration("ADMIN"));
         check(401, "alice:wrong", "GET", "/customers", null);
         check(403, ALICE, "GET", "/admin/users", null);
         check(403, ALICE, "POST", "/vehicles", CAR);
         assertEquals("[]", check(200, ALICE, "GET", "/vehicles", null));
-        assertFalse(check(200, ADMIN, "GET", "/admin/users", null).contains("password"));
+        String users = check(200, ADMIN, "GET", "/admin/users", null);
+        assertFalse(users.contains("password"));
+        assertFalse(users.contains(hash));
+        assertFalse(users.contains(PASSWORD));
     }
 
     @Test
@@ -131,6 +139,86 @@ class AccessApiIntegrationTest extends DatabaseTest {
             assertTrue(check(200, ADMIN, "GET", path, null).contains("PrivateAlice"));
         }
         check(200, ALICE, "POST", "/vehicles/1/return", null);
+    }
+
+    @Test
+    void shouldRejectCustomerIdOnUpdateAndPreserveCustomer() throws Exception {
+        prepareRentals();
+        String original = check(200, ALICE, "GET", "/customers/1", null);
+        for (int id : List.of(1, 2)) {
+            String error = check(400, ALICE, "PUT", "/customers/1", """
+                    {"id":%d,"name":"Changed","age":23}
+                    """.formatted(id));
+            assertTrue(error.contains("id"));
+            assertEquals(original, check(200, ALICE, "GET", "/customers/1", null));
+        }
+    }
+
+    @Test
+    void shouldValidateCustomerAndVehicleTextBeforeWriting() throws Exception {
+        String maximum = "A".repeat(255);
+        String customer = """
+                {"id":1,"name":"%s","age":21}
+                """;
+        String vehicle = """
+                {"id":1,"type":"car","model":"%s","pricePerHour":200}
+                """;
+        String editCustomer = """
+                {"name":"%s","age":30}
+                """;
+        String editVehicle = """
+                {"model":"%s","pricePerHour":400}
+                """;
+        List<String> invalidValues = List.of("", "   ", maximum + "B", "A\\u0000B");
+        for (String invalid : invalidValues) {
+            check(400, ADMIN, "POST", "/customers", customer.formatted(invalid));
+            check(400, ADMIN, "POST", "/vehicles", vehicle.formatted(invalid));
+        }
+        check(201, ADMIN, "POST", "/customers", customer.formatted(maximum));
+        check(201, ADMIN, "POST", "/vehicles", vehicle.formatted(maximum));
+
+        for (String invalid : invalidValues) {
+            check(400, ADMIN, "PUT", "/customers/1", editCustomer.formatted(invalid));
+            check(400, ADMIN, "PUT", "/vehicles/1", editVehicle.formatted(invalid));
+        }
+        String savedCustomer = check(200, ADMIN, "GET", "/customers/1", null);
+        String savedVehicle = check(200, ADMIN, "GET", "/vehicles/1", null);
+        assertTrue(savedCustomer.contains(maximum));
+        assertTrue(savedCustomer.contains("\"age\":21"));
+        assertTrue(savedVehicle.contains(maximum));
+        assertTrue(savedVehicle.contains("\"pricePerHour\":200.0"));
+        String updated = "B".repeat(255);
+        check(200, ADMIN, "PUT", "/customers/1", editCustomer.formatted(updated));
+        check(200, ADMIN, "PUT", "/vehicles/1", editVehicle.formatted(updated));
+        assertTrue(check(200, ADMIN, "GET", "/customers/1", null).contains(updated));
+        assertTrue(check(200, ADMIN, "GET", "/vehicles/1", null).contains(updated));
+    }
+
+    @Test
+    void shouldRejectOverflowInsteadOfReturningInfinity() throws Exception {
+        check(201, ADMIN, "POST", "/vehicles", CAR.replace("500", "1e308"));
+        String error = check(400, ADMIN, "GET", "/vehicles/1/price?hours=2", null);
+        assertTrue(error.contains("Стоимость аренды"));
+        assertFalse(error.contains("Infinity"));
+        check(200, ADMIN, "GET", "/vehicles/1/price?hours=1", null);
+    }
+
+    @Test
+    void shouldIgnoreProtectedFieldsWhenEditingResources() throws Exception {
+        prepareRentals();
+        check(200, ALICE, "PUT", "/customers/1", """
+                {"name":"Updated","age":23,"rentalCount":99,"ownerUsername":"bob","version":44}
+                """);
+        check(404, BOB, "GET", "/customers/1", null);
+        String customer = check(200, ALICE, "GET", "/customers/1", null);
+        assertTrue(customer.contains("Updated"));
+        assertTrue(customer.contains("\"rentalCount\":0"));
+        check(200, ADMIN, "PUT", "/vehicles/1", """
+                {"model":"Car","pricePerHour":400,"currentRenter":{"id":1},"available":false}
+                """);
+        String vehicle = check(200, ALICE, "GET", "/vehicles/1", null);
+        assertTrue(vehicle.contains("\"currentRenter\":null"));
+        assertTrue(vehicle.contains("\"available\":true"));
     }
 
     private List<Integer> race(Callable<Integer> first, Callable<Integer> second) throws Exception {
@@ -179,5 +267,70 @@ class AccessApiIntegrationTest extends DatabaseTest {
         Callable<Integer> register = () -> request(null, "POST", "/register", registration("alice")).statusCode();
         assertEquals(List.of(201, 409), race(register, register));
         check(200, ALICE, "GET", "/customers", null);
+    }
+
+    @Test
+    void concurrentCreatesWithSameIdsShouldNotOverwriteResources() throws Exception {
+        prepareRentals();
+        String customer = """
+                {"id":3,"name":"Alex","age":25}
+                """;
+        assertEquals(List.of(201, 409), race(
+                () -> request(ALICE, "POST", "/customers", customer).statusCode(),
+                () -> request(BOB, "POST", "/customers", customer).statusCode()));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM customers WHERE id = 3 AND version = 0", Integer.class));
+
+        String vehicle = CAR.replace("\"id\":1", "\"id\":3");
+        Callable<Integer> create = () -> request(ADMIN, "POST", "/vehicles", vehicle).statusCode();
+        assertEquals(List.of(201, 409), race(create, create));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM vehicles WHERE id = 3 AND version = 0", Integer.class));
+    }
+
+    @Test
+    void concurrentReturnsShouldReleaseVehicleOnce() throws Exception {
+        prepareRentals();
+        check(200, ALICE, "POST", "/vehicles/1/rent", RENT);
+        Callable<Integer> release = () -> request(ALICE, "POST", "/vehicles/1/return", null).statusCode();
+
+        assertEquals(List.of(200, 409), race(release, release));
+        assertTrue(check(200, ALICE, "GET", "/vehicles/1", null).contains("\"available\":true"));
+        assertTrue(check(200, ALICE, "GET", "/customers/1", null).contains("\"rentalCount\":1"));
+    }
+
+    @Test
+    void concurrentAgeChangeShouldNeverLeaveAnUnderageDriver() throws Exception {
+        prepareRentals();
+        String update = """
+                {"name":"Younger","age":15}
+                """;
+        assertEquals(List.of(200, 409), race(
+                () -> request(ALICE, "PUT", "/customers/1", update).statusCode(),
+                () -> request(ALICE, "POST", "/vehicles/1/rent", RENT).statusCode()));
+
+        assertEquals(1, jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM customers c CROSS JOIN vehicles v
+                WHERE c.id = 1 AND v.id = 1 AND (
+                    (c.age = 15 AND c.rental_count = 0 AND v.current_renter_id IS NULL)
+                    OR (c.age = 22 AND c.rental_count = 1 AND v.current_renter_id = c.id))
+                """, Integer.class));
+    }
+
+    @Test
+    void concurrentDeleteAndRentalShouldKeepReferencesConsistent() throws Exception {
+        prepareRentals();
+        List<Integer> statuses = race(
+                () -> request(ALICE, "DELETE", "/customers/1", null).statusCode(),
+                () -> request(ALICE, "POST", "/vehicles/1/rent", RENT).statusCode());
+
+        if (statuses.equals(List.of(204, 404))) {
+            check(404, ALICE, "GET", "/customers/1", null);
+            assertTrue(check(200, ALICE, "GET", "/vehicles/1", null).contains("\"available\":true"));
+        } else {
+            assertEquals(List.of(200, 409), statuses);
+            assertTrue(check(200, ALICE, "GET", "/customers/1", null).contains("\"rentalCount\":1"));
+            assertTrue(check(200, ALICE, "GET", "/vehicles/1", null).contains("PrivateAlice"));
+        }
     }
 }
