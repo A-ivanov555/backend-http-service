@@ -203,7 +203,11 @@ public class RentalService {
     @Transactional
     public Vehicle rentVehicle(int vehicleId, int customerId) {
         Vehicle vehicle = getVehicle(vehicleId);
-        Customer customer = getCustomer(customerId);
+        validateId(customerId);
+        // Аренды разного транспорта одним клиентом последовательно обновляют его счётчик.
+        Customer customer = customerRepository.findLockedById(customerId)
+                .filter(this::canAccess)
+                .orElseThrow(() -> new NotFoundException("Клиент не найден"));
 
         if (!vehicle.isAvailable()) {
             throw new InvalidOperationException(

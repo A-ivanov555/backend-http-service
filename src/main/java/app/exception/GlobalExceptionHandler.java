@@ -2,6 +2,7 @@
 package app.exception;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -92,7 +93,7 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.FORBIDDEN, "Недостаточно прав");
     }
 
-    @ExceptionHandler(DataIntegrityViolationException.class)
+    @ExceptionHandler({DataIntegrityViolationException.class, OptimisticLockingFailureException.class})
     public ResponseEntity<Map<String, String>> handleDataConflict() {
         return error(HttpStatus.CONFLICT, "Конфликт при сохранении данных");
     }

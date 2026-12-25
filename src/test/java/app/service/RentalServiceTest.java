@@ -88,6 +88,11 @@ class RentalServiceTest {
                         customers.get(invocation.getArgument(0))
                 ));
 
+        when(customerRepository.findLockedById(anyInt()))
+                .thenAnswer(invocation -> Optional.ofNullable(
+                        customers.get(invocation.getArgument(0))
+                ));
+
         when(customerRepository.findAll())
                 .thenAnswer(invocation -> new ArrayList<>(customers.values()));
 

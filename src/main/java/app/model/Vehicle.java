@@ -12,6 +12,7 @@ import jakarta.persistence.InheritanceType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "vehicles")
@@ -21,6 +22,9 @@ import jakarta.persistence.Table;
         discriminatorType = DiscriminatorType.STRING
 )
 public abstract class Vehicle {
+
+    @Version
+    private Long version;
 
     @Id
     private int id;
